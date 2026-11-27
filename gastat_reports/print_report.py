@@ -117,6 +117,8 @@ td.r, th.r { text-align: right; }
     text-align: center; font-size: 8pt; color: #94a3b8;
     border-top: 1px solid #e2e8f0; padding-top: 2mm;
 }
+table.data.matrix { table-layout: auto; font-size: 10pt; }
+table.data.matrix thead tr:nth-child(2) th { background: #14b8a6; border-color: #14b8a6; }
 .employee-section-header td {
     background: #e2e8f0 !important; color: #0f766e;
     font-weight: 700; font-size: 10pt;
@@ -355,6 +357,7 @@ EMPLOYEE_COLUMNS = [
 	{"key": "national_id", "label": "رقم الهوية", "type": "text"},
 	{"key": "employee_name", "label": "اسم الموظف", "type": "text"},
 	{"key": "nationality", "label": "الجنسية", "type": "text"},
+	{"key": "gender_ar", "label": "الجنس", "type": "text"},
 	{"key": "designation", "label": "المسمى الوظيفي", "type": "text"},
 	{"key": "company", "label": "الشركة", "type": "text"},
 	{"key": "payment_days", "label": "ايام العمل", "type": "num"},
@@ -389,6 +392,7 @@ COLUMN_WIDTHS = {
 	"national_id": 10,
 	"employee_name": 14,
 	"nationality": 14,
+	"gender_ar": 5,
 	"designation": 10,
 	"company": 18,
 	"payment_days": 5,
@@ -409,6 +413,7 @@ TEXT_WRAP_LENGTH = {
 	"national_id": 12,
 	"employee_name": 22,
 	"nationality": 10,
+	"gender_ar": 6,
 	"designation": 16,
 	"company": 28,
 	"payment_days": 7,
@@ -545,6 +550,62 @@ def _flat_salary_table(rows, summary, columns=None):
 	return table
 
 
+def employee_matrix_rows(summary):
+	"""Nationality x gender matrix: (label, male_cnt, male_wage, female_cnt, female_wage, total_cnt, total_wage, avg)."""
+	def row(label, prefix_m, prefix_f, cnt_total, wage_total):
+		return (
+			label,
+			cint(summary.get(prefix_m)), flt(summary.get(prefix_m + "_salaries")),
+			cint(summary.get(prefix_f)), flt(summary.get(prefix_f + "_salaries")),
+			cint(cnt_total), flt(wage_total),
+			flt(wage_total) / cint(cnt_total) if cint(cnt_total) else 0.0,
+		)
+	return [
+		row("سعودي", "saudi_male", "saudi_female", summary.get("saudi_total"), summary.get("saudi_salaries")),
+		row("غير سعودي", "nonsaudi_male", "nonsaudi_female", summary.get("nonsaudi_total"), summary.get("nonsaudi_salaries")),
+		(
+			"الإجمالي",
+			cint(summary.get("male_total")), flt(summary.get("male_salaries")),
+			cint(summary.get("female_total")), flt(summary.get("female_salaries")),
+			cint(summary.get("total_employees")), flt(summary.get("total_salaries")),
+			flt(summary.get("avg_salary")),
+		),
+	]
+
+
+def _employee_matrix_html(summary, currency):
+	rows = employee_matrix_rows(summary)
+	body = ""
+	for i, r in enumerate(rows):
+		cls = ' class="total"' if i == len(rows) - 1 else ""
+		body += (
+			f"<tr{cls}><td class='r'><b>{r[0]}</b></td>"
+			f"<td>{r[1]}</td><td class='num'>{_monetary(r[2])}</td>"
+			f"<td>{r[3]}</td><td class='num'>{_monetary(r[4])}</td>"
+			f"<td>{r[5]}</td><td class='num'>{_monetary(r[6])}</td>"
+			f"<td class='num'>{_monetary(r[7])}</td></tr>"
+		)
+	return f"""
+    <h2 class="section-title">التوزيع حسب الجنسية والجنس (العدد والأجور – {currency})</h2>
+    <table class="data matrix">
+        <thead>
+            <tr>
+                <th rowspan="2">الجنسية</th>
+                <th colspan="2">ذكور</th>
+                <th colspan="2">إناث</th>
+                <th colspan="3">الإجمالي</th>
+            </tr>
+            <tr>
+                <th>العدد</th><th>الأجور</th>
+                <th>العدد</th><th>الأجور</th>
+                <th>العدد</th><th>الأجور</th><th>متوسط الأجر</th>
+            </tr>
+        </thead>
+        <tbody>{body}</tbody>
+    </table>
+    """
+
+
 def employee_html(data, columns=None):
 	summary = data["summary"]
 	rows = data["total_rows"]
@@ -558,16 +619,12 @@ def employee_html(data, columns=None):
 
 	cards = f"""
     <div class="summary-box">
-        <div class="card"><div class="k">نسبة السعوديين</div><div class="v">{summary['saudi_pct']}%</div></div>
-        <div class="card"><div class="k">نسبة غير السعوديين</div><div class="v">{summary['nonsaudi_pct']}%</div></div>
-        <div class="card"><div class="k">سعوديون (ذكور)</div><div class="v">{summary['saudi_male']}</div></div>
-        <div class="card"><div class="k">سعوديات (إناث)</div><div class="v">{summary['saudi_female']}</div></div>
-        <div class="card"><div class="k">غير سعوديين (ذكور)</div><div class="v">{summary['nonsaudi_male']}</div></div>
-        <div class="card"><div class="k">غير سعوديات (إناث)</div><div class="v">{summary['nonsaudi_female']}</div></div>
-        <div class="card"><div class="k">إجمالي رواتب السعوديين</div><div class="v">{_monetary(summary['saudi_salaries'])} {currency}</div></div>
-        <div class="card"><div class="k">إجمالي رواتب غير السعوديين</div><div class="v">{_monetary(summary['nonsaudi_salaries'])} {currency}</div></div>
+        <div class="card"><div class="k">عدد الموظفين</div><div class="v">{summary['total_employees']}</div></div>
+        <div class="card"><div class="k">نسبة السعودة</div><div class="v">{summary['saudi_pct']}%</div></div>
+        <div class="card"><div class="k">إجمالي الأجور</div><div class="v">{_monetary(summary['total_salaries'])} {currency}</div></div>
+        <div class="card"><div class="k">متوسط الأجر</div><div class="v">{_monetary(summary.get('avg_salary', 0))} {currency}</div></div>
     </div>
-    """
+    """ + _employee_matrix_html(summary, currency)
 
 	table = _flat_salary_table(rows, summary, columns)
 
@@ -797,25 +854,58 @@ def export_employee_excel(company=None, month=0, year=0, columns=None, sort_by=N
 	            f" | Salary reference: {summary.get('salary_col','')} | Currency: {summary.get('currency','')}")
 	_write_header(ws, title, subtitle, ncols, style)
 
-	# summary
+	# KPI line
 	srow = 4
-	stats = [
-		("Saudi %", summary["saudi_pct"]),
-		("Non-Saudi %", summary["nonsaudi_pct"]),
-		("Saudi Males", summary["saudi_male"]),
-		("Saudi Females", summary["saudi_female"]),
-		("Non-Saudi Males", summary["nonsaudi_male"]),
-		("Non-Saudi Females", summary["nonsaudi_female"]),
-		("Total Saudi Salaries", flt(summary["saudi_salaries"])),
-		("Total Non-Saudi Salaries", flt(summary["nonsaudi_salaries"])),
+	kpis = [
+		("عدد الموظفين", summary["total_employees"]),
+		("نسبة السعودة %", summary["saudi_pct"]),
+		("إجمالي الأجور", flt(summary["total_salaries"])),
+		("متوسط الأجر", flt(summary.get("avg_salary"))),
 	]
-	for i, (k, v) in enumerate(stats):
-		c = ws.cell(row=srow, column=1 + i, value=k)
-		c.font = Font(bold=True, size=10)
-		c2 = ws.cell(row=srow + 1, column=1 + i, value=flt(v))
-		c2.font = Font(bold=True, size=10, color=_TEAL)
+	for i, (k, v) in enumerate(kpis):
+		col = 1 + i * 2
+		c = ws.cell(row=srow, column=col, value=k)
+		c.font = Font(bold=True, size=10, color="64748B")
+		c.alignment = style["center"]
+		c2 = ws.cell(row=srow + 1, column=col, value=v)
+		c2.font = Font(bold=True, size=12, color=_TEAL)
 		c2.alignment = style["center"]
+		c2.number_format = "#,##0.00" if isinstance(v, float) and k != "نسبة السعودة %" else "General"
 	srow += 3
+
+	# Nationality x gender matrix (counts + wages)
+	sec = ws.cell(row=srow, column=1, value="التوزيع حسب الجنسية والجنس")
+	sec.font = style["sub_font"]
+	srow += 1
+	ws.merge_cells(start_row=srow, start_column=1, end_row=srow + 1, end_column=1)
+	for col, label, span in ((2, "ذكور", 2), (4, "إناث", 2), (6, "الإجمالي", 3)):
+		ws.merge_cells(start_row=srow, start_column=col, end_row=srow, end_column=col + span - 1)
+	top = {1: "الجنسية", 2: "ذكور", 4: "إناث", 6: "الإجمالي"}
+	sub = ["العدد", "الأجور", "العدد", "الأجور", "العدد", "الأجور", "متوسط الأجر"]
+	for col in range(1, 9):
+		for rr, val in ((srow, top.get(col)), (srow + 1, sub[col - 2] if col > 1 else None)):
+			c = ws.cell(row=rr, column=col)
+			if val is not None:
+				c.value = val
+			c.fill = style["header_fill"]
+			c.font = style["header_font"]
+			c.alignment = style["center"]
+			c.border = style["border"]
+	srow += 2
+	matrix = employee_matrix_rows(summary)
+	for mi, mrow in enumerate(matrix):
+		is_total = mi == len(matrix) - 1
+		for col, v in enumerate(mrow, start=1):
+			c = ws.cell(row=srow, column=col, value=v)
+			c.border = style["border"]
+			c.alignment = style["right"] if col == 1 else style["center"]
+			if col in (3, 5, 7, 8):
+				c.number_format = "#,##0.00"
+			if is_total:
+				c.fill = style["total_fill"]
+				c.font = style["total_font"]
+		srow += 1
+	srow += 1
 
 	r = _write_table_header(ws, srow, headers, style)
 
@@ -863,6 +953,6 @@ def export_employee_excel(company=None, month=0, year=0, columns=None, sort_by=N
 		else:
 			widths.append(10)
 	_autofit(ws, widths)
-	ws.freeze_panes = f"A{srow + 2}"
+	# No freeze panes: the KPI + matrix block above the table is too tall to pin.
 	filename = f"Employee_Statistics_{summary['month']:02d}_{summary['year']}.xlsx"
 	return _save_xlsx(wb, filename, "Employees", summary["month"], summary["year"], summary["company"])

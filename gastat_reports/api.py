@@ -432,6 +432,10 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 		"nonsaudi_female": 0,
 		"saudi_salaries": 0.0,
 		"nonsaudi_salaries": 0.0,
+		"saudi_male_salaries": 0.0,
+		"saudi_female_salaries": 0.0,
+		"nonsaudi_male_salaries": 0.0,
+		"nonsaudi_female_salaries": 0.0,
 		"total_basic": 0.0,
 		"total_housing": 0.0,
 		"total_transportation": 0.0,
@@ -478,6 +482,7 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 			"national_id": s.custom_id_number or "",
 			"nationality": nationality,
 			"gender": gender,
+			"gender_ar": "أنثى" if gender == "Female" else "ذكر",
 			"category": "سعودي" if is_saudi else "غير سعودي",
 			"designation": s.designation or "",
 			"company": s.company or "",
@@ -490,20 +495,14 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 			"total_transferred": flt(s.total_transferred),
 		}
 
-		if is_saudi:
-			saudi_rows.append(row)
-			stats["saudi_salaries"] += monthly_salary
-			if gender == "Female":
-				stats["saudi_female"] += 1
-			else:
-				stats["saudi_male"] += 1
-		else:
-			nonsaudi_rows.append(row)
-			stats["nonsaudi_salaries"] += monthly_salary
-			if gender == "Female":
-				stats["nonsaudi_female"] += 1
-			else:
-				stats["nonsaudi_male"] += 1
+		# Bucket by nationality (saudi / nonsaudi) x gender (male / female);
+		# anything that is not explicitly Female is counted as male.
+		nat_key = "saudi" if is_saudi else "nonsaudi"
+		gen_key = "female" if gender == "Female" else "male"
+		(saudi_rows if is_saudi else nonsaudi_rows).append(row)
+		stats[f"{nat_key}_salaries"] += monthly_salary
+		stats[f"{nat_key}_{gen_key}"] += 1
+		stats[f"{nat_key}_{gen_key}_salaries"] += monthly_salary
 
 	saudi_rows.sort(key=lambda x: (x["employee"] or "") or "")
 	nonsaudi_rows.sort(key=lambda x: (x["employee"] or "") or "")
@@ -520,6 +519,15 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 	saudi_pct = round(flt(saudi_total) * 100 / total_employees, 1) if total_employees else 0
 	nonsaudi_pct = round(flt(nonsaudi_total) * 100 / total_employees, 1) if total_employees else 0
 
+	def _avg(amount, count):
+		return round(flt(amount) / count, 2) if count else 0.0
+
+	male_total = stats["saudi_male"] + stats["nonsaudi_male"]
+	female_total = stats["saudi_female"] + stats["nonsaudi_female"]
+	male_salaries = stats["saudi_male_salaries"] + stats["nonsaudi_male_salaries"]
+	female_salaries = stats["saudi_female_salaries"] + stats["nonsaudi_female_salaries"]
+	saudi_salary_pct = round(flt(stats["saudi_salaries"]) * 100 / total_salaries, 1) if total_salaries else 0
+
 	summary = {
 		"saudi_male": stats["saudi_male"],
 		"saudi_female": stats["saudi_female"],
@@ -533,6 +541,22 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 		"saudi_salaries": stats["saudi_salaries"],
 		"nonsaudi_salaries": stats["nonsaudi_salaries"],
 		"total_salaries": total_salaries,
+		# Wages by nationality x gender
+		"saudi_male_salaries": stats["saudi_male_salaries"],
+		"saudi_female_salaries": stats["saudi_female_salaries"],
+		"nonsaudi_male_salaries": stats["nonsaudi_male_salaries"],
+		"nonsaudi_female_salaries": stats["nonsaudi_female_salaries"],
+		"male_total": male_total,
+		"female_total": female_total,
+		"male_salaries": male_salaries,
+		"female_salaries": female_salaries,
+		"saudi_salary_pct": saudi_salary_pct,
+		# Average wage per employee
+		"avg_salary": _avg(total_salaries, total_employees),
+		"saudi_avg_salary": _avg(stats["saudi_salaries"], saudi_total),
+		"nonsaudi_avg_salary": _avg(stats["nonsaudi_salaries"], nonsaudi_total),
+		"saudi_male_avg_salary": _avg(stats["saudi_male_salaries"], stats["saudi_male"]),
+		"saudi_female_avg_salary": _avg(stats["saudi_female_salaries"], stats["saudi_female"]),
 		"total_basic": stats["total_basic"],
 		"total_housing": stats["total_housing"],
 		"total_transportation": stats["total_transportation"],
@@ -554,17 +578,26 @@ def get_employee_statistics(company=None, month=0, year=0, sort_by=None, sort_or
 		"saudi_vs_nonsaudi": {
 			"labels": ["سعودي", "غير سعودي"],
 			"values": [saudi_total, nonsaudi_total],
-			"colors": ["#16a34a", "#7c3aed"],
+			"colors": ["#0f766e", "#64748b"],
 		},
 		"male_vs_female": {
 			"labels": ["ذكور", "إناث"],
-			"values": [stats["saudi_male"] + stats["nonsaudi_male"], stats["saudi_female"] + stats["nonsaudi_female"]],
+			"values": [male_total, female_total],
+			"colors": ["#2563eb", "#ec4899"],
+		},
+		# Grouped bars: wages per nationality, split by gender.
+		"salary_by_gender": {
+			"labels": ["سعودي", "غير سعودي"],
+			"datasets": [
+				{"name": "ذكور", "values": [stats["saudi_male_salaries"], stats["nonsaudi_male_salaries"]]},
+				{"name": "إناث", "values": [stats["saudi_female_salaries"], stats["nonsaudi_female_salaries"]]},
+			],
 			"colors": ["#2563eb", "#ec4899"],
 		},
 		"salary_by_category": {
 			"labels": ["سعودي", "غير سعودي"],
 			"values": [stats["saudi_salaries"], stats["nonsaudi_salaries"]],
-			"colors": ["#16a34a", "#7c3aed"],
+			"colors": ["#0f766e", "#64748b"],
 		},
 	}
 
@@ -599,8 +632,8 @@ def _employees_signature_block(settings):
 
 # Keys that can be used for sorting the employee detail rows + numeric fields.
 EMPLOYEE_SORTABLE_KEYS = {
-	"employee", "national_id", "employee_name", "designation", "company",
-	"payment_days", "basic", "housing", "transportation", "allowances",
+	"employee", "national_id", "employee_name", "nationality", "gender_ar",
+	"designation", "company", "payment_days", "basic", "housing", "transportation", "allowances",
 	"monthly_salary", "total_transferred",
 }
 EMPLOYEE_NUMERIC_SORT = {
